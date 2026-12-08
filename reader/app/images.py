@@ -32,10 +32,12 @@ SEARCH_BOTS = re.compile(r"googlebot|bingbot|applebot|yandexbot|baiduspider", re
 # A User-Agent is free to fake, so the higher limit needs the crawler's own DNS: reverse lookup of the IP must
 # land in the operator's domain AND the forward lookup of that name must return the same IP (Google's and
 # Bing's documented check). Anyone failing it is treated as a reader.
-CRAWLER_DOMAINS = (".googlebot.com", ".google.com", ".search.msn.com", ".applebot.apple.com",
+CRAWLER_DOMAINS = (".googlebot.com", ".search.msn.com", ".applebot.apple.com",
                    ".yandex.ru", ".yandex.net", ".yandex.com", ".crawl.baidu.com", ".crawl.baidu.jp")
 _dns_pool = concurrent.futures.ThreadPoolExecutor(max_workers=4)
-_verified = {}                                # ip -> (bool, checked_at)
+_verified = {}                                # ip -> (bool, checked_at); positives kept 24 h, negatives 1 h
+_pending = set()
+MAX_PENDING = 16
 SCRIPT_UA = re.compile(r"^$|python-requests|python-urllib|aiohttp|httpx|scrapy|wget|curl|go-http-client|"
                        r"java/|libwww|okhttp|node-fetch|axios", re.I)
 BOOK = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
@@ -52,20 +54,33 @@ def _dns_check(ip):
     return ip in socket.gethostbyname_ex(host)[2]
 
 
-def _verified_crawler(ip):
-    hit = _verified.get(ip)
-    if hit and time.time() - hit[1] < 86400:
-        return hit[0]
+def _verify_bg(ip):
     try:
-        ok = _dns_pool.submit(_dns_check, ip).result(timeout=2)
+        ok = _dns_check(ip)
+        _verified[ip] = (ok, time.time())          # a clean answer, yes or no, is cached
     except Exception:
-        ok = False
-    if len(_verified) > 20_000:
-        _verified.clear()
-    _verified[ip] = (ok, time.time())
-    return ok
+        pass                                      # lookup failed: cache nothing, a later request retries
+    finally:
+        with _lock:
+            _pending.discard(ip)
 
-_session = None
+
+def _verified_crawler(ip):
+    """Never blocks the request. A crawler gets the higher limit only once a DNS check has already
+    succeeded; until then (and on any failure) it is treated as a reader. Checks run in a small pool,
+    at most MAX_PENDING at a time, so a flood of fake crawler UAs cannot queue unbounded DNS work."""
+    hit = _verified.get(ip)
+    now = time.time()
+    if hit and now - hit[1] < (86400 if hit[0] else 3600):
+        return hit[0]
+    with _lock:
+        if ip in _pending or len(_pending) >= MAX_PENDING:
+            return False
+        _pending.add(ip)
+        if len(_verified) > 20_000:
+            _verified.clear()
+    _dns_pool.submit(_verify_bg, ip)
+    return False
 
 
 def _client_ip(request: Request):

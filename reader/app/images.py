@@ -14,8 +14,11 @@ The limits are per Cloud Run instance (max 4), so the effective ceiling is up to
 12,000-image burst into a slow trickle, without a load balancer. Responses are immutable for a year, so
 browsers and any CDN in front cache them.
 """
+import concurrent.futures
+import json
 import os
 import re
+import socket
 import threading
 import time
 
@@ -25,8 +28,14 @@ from fastapi.responses import Response, StreamingResponse
 BUCKET = os.environ.get("ADL_IMG_BUCKET", "fsv-adl-page-images")
 READER_BURST, READER_RATE = 120, 0.5          # 120 at once, then one every 2 s (1,800/hour)
 SEARCH_BURST, SEARCH_RATE = 300, 2.0          # verified-by-name search crawlers: 7,200/hour per IP
-SEARCH_BOTS = re.compile(r"googlebot|bingbot|applebot|duckduckbot|yandexbot|baiduspider|oai-searchbot|"
-                         r"perplexitybot|claude-searchbot", re.I)
+SEARCH_BOTS = re.compile(r"googlebot|bingbot|applebot|yandexbot|baiduspider", re.I)
+# A User-Agent is free to fake, so the higher limit needs the crawler's own DNS: reverse lookup of the IP must
+# land in the operator's domain AND the forward lookup of that name must return the same IP (Google's and
+# Bing's documented check). Anyone failing it is treated as a reader.
+CRAWLER_DOMAINS = (".googlebot.com", ".google.com", ".search.msn.com", ".applebot.apple.com",
+                   ".yandex.ru", ".yandex.net", ".yandex.com", ".crawl.baidu.com", ".crawl.baidu.jp")
+_dns_pool = concurrent.futures.ThreadPoolExecutor(max_workers=4)
+_verified = {}                                # ip -> (bool, checked_at)
 SCRIPT_UA = re.compile(r"^$|python-requests|python-urllib|aiohttp|httpx|scrapy|wget|curl|go-http-client|"
                        r"java/|libwww|okhttp|node-fetch|axios", re.I)
 BOOK = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
@@ -34,6 +43,28 @@ BOOK = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 _lock = threading.Lock()
 _buckets = {}                                 # ip -> [tokens, last_ts]
 _logged = {}
+
+
+def _dns_check(ip):
+    host = socket.gethostbyaddr(ip)[0].lower()
+    if not host.endswith(CRAWLER_DOMAINS):
+        return False
+    return ip in socket.gethostbyname_ex(host)[2]
+
+
+def _verified_crawler(ip):
+    hit = _verified.get(ip)
+    if hit and time.time() - hit[1] < 86400:
+        return hit[0]
+    try:
+        ok = _dns_pool.submit(_dns_check, ip).result(timeout=2)
+    except Exception:
+        ok = False
+    if len(_verified) > 20_000:
+        _verified.clear()
+    _verified[ip] = (ok, time.time())
+    return ok
+
 _session = None
 
 
@@ -59,14 +90,28 @@ def _allow(ip, burst, rate):
         return True
 
 
+_local = threading.local()                    # one HTTP session per worker thread: a shared requests.Session
+                                              # broke TLS under concurrent streaming (SSLEOFError, 2026-12-08)
+
+
 def _gcs():
-    global _session
-    if _session is None:
+    if getattr(_local, "session", None) is None:
         import google.auth
         from google.auth.transport.requests import AuthorizedSession
         creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/devstorage.read_only"])
-        _session = AuthorizedSession(creds)
-    return _session
+        _local.session = AuthorizedSession(creds)
+    return _local.session
+
+
+def _fetch(url):
+    import requests
+    for attempt in (1, 2):
+        try:
+            return _gcs().get(url, stream=True, timeout=30)
+        except requests.exceptions.RequestException:
+            _local.session = None                 # drop the broken connection pool and retry once
+            if attempt == 2:
+                return None
 
 
 def serve(request: Request, book: str, page: int, train_bots):
@@ -75,23 +120,25 @@ def serve(request: Request, book: str, page: int, train_bots):
     ua = request.headers.get("user-agent", "")
     if any(b.lower() in ua.lower() for b in train_bots):
         return Response("Bulk training crawlers: the corpus is CC0, take it from the deposit instead.\n",
-                        status_code=403, media_type="text/plain")
-    if SEARCH_BOTS.search(ua):
+                        status_code=403, media_type="text/plain", headers={"Cache-Control": "no-store"})
+    ip = _client_ip(request)
+    if SEARCH_BOTS.search(ua) and _verified_crawler(ip):
         burst, rate = SEARCH_BURST, SEARCH_RATE
     elif SCRIPT_UA.search(ua):
         burst, rate = READER_BURST // 10, READER_RATE / 10
     else:
         burst, rate = READER_BURST, READER_RATE
-    ip = _client_ip(request)
     if not _allow(ip, burst, rate):
         if time.time() - _logged.get(ip, 0) > 60:      # one log line per throttled client per minute
             _logged[ip] = time.time()
-            print(f'{{"severity": "WARNING", "img_throttled": "{ip}", "ua": {ua[:80]!r}}}'.replace("'", '"'), flush=True)
+            print(json.dumps({"severity": "WARNING", "img_throttled": ip, "ua": ua[:80]}), flush=True)
         return Response("Too many page images too quickly. Please slow down.\n", status_code=429,
-                        headers={"Retry-After": "60"}, media_type="text/plain")
+                        headers={"Retry-After": "60", "Cache-Control": "no-store"}, media_type="text/plain")
     url = (f"https://storage.googleapis.com/storage/v1/b/{BUCKET}/o/"
            f"{book}%2F{page:05d}.jpg?alt=media")
-    r = _gcs().get(url, stream=True, timeout=30)
+    r = _fetch(url)
+    if r is None:
+        raise HTTPException(502, "image store unavailable")
     if r.status_code == 404:
         r.close()
         raise HTTPException(404, "page not found")

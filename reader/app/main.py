@@ -105,6 +105,10 @@ async def cache_headers(request, call_next):
         r.headers["Cache-Control"] = "public, max-age=3600"
     elif path.startswith("/api/"):
         r.headers["Cache-Control"] = "no-store"
+    elif path.startswith("/img/"):
+        # Only a delivered scan is cacheable; a 403/404/429/502 depends on who asked and when.
+        r.headers["Cache-Control"] = ("public, max-age=31536000, immutable" if r.status_code == 200
+                                      else "no-store")
     elif path.endswith((".woff2", ".jpg", ".png")):
         r.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     else:

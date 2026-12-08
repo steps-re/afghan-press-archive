@@ -15,7 +15,7 @@ layout pass aligned to the existing transcription, which has not been run.
 import os
 
 BASE = os.environ.get("ADL_BASE_URL", "https://afghanpress.org")
-IMG_BASE = os.environ.get("ADL_IMG_BASE", "https://storage.googleapis.com/fsv-adl-page-images")
+IMG_BASE = os.environ.get("ADL_IMG_BASE", os.environ.get("ADL_BASE_URL", "https://afghanpress.org").rstrip("/") + "/img")
 
 # Verified uniform across a 25-page random sample spanning the corpus (2026-08-12). The scans
 # are a single digitisation run at one setting, so a constant is honest here; if that ever

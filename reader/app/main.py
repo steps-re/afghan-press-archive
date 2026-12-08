@@ -27,14 +27,14 @@ from typing import Optional
 from urllib.parse import urlsplit
 
 import numpy as np
-from fastapi import Body, Depends, FastAPI, HTTPException, Header, Query
+from fastapi import Body, Depends, FastAPI, HTTPException, Header, Query, Request
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, RedirectResponse,
                                Response,
                                StreamingResponse)
 from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 
-from . import catalog, exports, iiif, oai, pages as render, provenance
+from . import catalog, exports, iiif, images, oai, pages as render, provenance
 
 DATA = os.environ.get("ADL_DATA", "/data")
 BASE_URL = os.environ.get("ADL_BASE_URL", "https://afghanpress.org")
@@ -42,7 +42,8 @@ ADMIN_EMAIL = os.environ.get("ADL_CONTACT", "mike@stepsventures.com")
 DB_PATH = os.path.join(DATA, "corpus.db")
 VEC_PATH = os.path.join(DATA, "corpus_vecs.npy")
 IDS_PATH = os.path.join(DATA, "corpus_ids.json")
-IMG_BASE = os.environ.get("ADL_IMG_BASE", "https://storage.googleapis.com/fsv-adl-page-images")
+# Scans are served by this app (see images.py), not straight from the bucket, so bots meet the rate limits.
+IMG_BASE = os.environ.get("ADL_IMG_BASE", BASE_URL.rstrip("/") + "/img")
 PROJECT = os.environ.get("ADL_PROJECT", os.environ.get("HTR_PROJECT", ""))
 EMBED_MODEL = "text-multilingual-embedding-002"
 EMBED_PROJECT = os.environ.get("ADL_EMBED_PROJECT", os.environ.get("HTR_PROJECT", ""))
@@ -119,7 +120,7 @@ async def cache_headers(request, call_next):
     r.headers["Strict-Transport-Security"] = "max-age=15552000"
     r.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "img-src 'self' https://storage.googleapis.com data:; "
+        "img-src 'self' data:; "
         "style-src 'self' 'unsafe-inline'; "
         "script-src 'self' 'unsafe-inline' https://www.gstatic.com; "
         "connect-src 'self' https://identitytoolkit.googleapis.com "
@@ -1006,6 +1007,15 @@ def html_place(pid: str):
         if p["id"] == pid:
             return HTMLResponse(render.place_page(p, catalog, BASE_URL))
     raise HTTPException(404, "unknown place")
+
+
+# ---------------------------------------------------------------- page scans (bot-protected)
+@app.api_route("/img/{book}/{fname}", methods=["GET", "HEAD"])
+def page_image(book: str, fname: str, request: Request):
+    m = re.fullmatch(r"(\d{5})\.jpg", fname)
+    if not m:
+        raise HTTPException(404, "page not found")
+    return images.serve(request, book, int(m.group(1)), TRAIN_BOTS)
 
 
 # ---------------------------------------------------------------- discovery

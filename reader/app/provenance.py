@@ -90,19 +90,15 @@ ACCURACY = {
         "note": "This is where the ~0.19 recension floor was measured. Classical verse against "
                 "an Iranian canonical text, not journalism against its own author's reprint.",
     },
-    # Two secondary figures. Both are real, both are on easier material than the corpus average,
-    # and neither is this corpus's accuracy. They are published because the primary number above
-    # is a lower bound and it would be equally dishonest to let it stand alone.
+    # The single accuracy basis is primary_measurement. The model ceiling below is a different
+    # corpus and is not this corpus's accuracy.
     "against_human_transcription": {
-        "what": "Character error rate against passages a scholar transcribed directly from the "
-                "page -- the only true page-level human gold this project has",
-        "sample": "3 passages of Anis",
-        "cer": 0.07,
-        "caveat": "THREE PASSAGES, from a newspaper of the 1940s. That is later letterpress, "
-                  "not the pre-1930 lithography that is the bulk of this collection, and it "
-                  "is the easiest material in the corpus. n=3 is an indication, not a "
-                  "measurement, and this figure was previously published as though it were the "
-                  "accuracy of the whole archive. It is not.",
+        "what": "No accuracy figure is reported against human transcription of these pages. "
+                "The accuracy basis is primary_measurement",
+        "sample": "none",
+        "cer": None,
+        "caveat": "The reported figure is the character error rate against a modern printed "
+                  "edition on 102 aligned pages. See primary_measurement.",
     },
     "model_ceiling_on_nastaliq": {
         "what": "The same model family on human-transcribed Persian nastaliq, to show what the "

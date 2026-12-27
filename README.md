@@ -42,7 +42,6 @@ modern reprint. Both the code and the gold set are yours on request.
 | | |
 |---|---|
 | Reading accuracy vs a modern printed **edition**, representative sample | **0.36 median CER** (n=102). Part of that is editorial recension rather than misreading: a floor of ~0.19 was measured for that effect, but on a *different* pairing (Sa'di against Ganjoor), so carrying it across is an analogy, not a measurement |
-| Reading accuracy vs **human** transcription | ~93% of characters, but **n=3 passages of a 1940s newspaper** — easier printing than most of the corpus. An indication, not a measurement |
 | Search: right page in top 20, long quote | **81%** |
 | Search: right page in top 20, short phrase | **60%** |
 | Cost to read the entire collection | **~$288** |
@@ -109,7 +108,7 @@ If a passage matters to your argument, cite the image and transcribe it yourself
 
 ## Please be careful with this
 
-The text is a finding aid. Reading order on dense multi-column pages is unverified, 72 pages
-returned nothing at all, nobody has checked any of it by hand, and the accuracy figure rests on
-three passages of one newspaper. [The method page](https://afghanpress.org/about.html) says all
-of this in more detail, on purpose.
+The text is a finding aid. Reading order on dense multi-column pages is unverified. 4,028 pages
+came back blank and 35 are cut off at the reader's output limit. Nobody has checked any of it by
+hand, and the accuracy figure compares 102 pages of one newspaper with a modern printed edition.
+[The method page](https://afghanpress.org/about.html) says all of this in more detail, on purpose.

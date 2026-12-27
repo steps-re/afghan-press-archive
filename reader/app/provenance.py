@@ -20,7 +20,7 @@ applied while writing it:
 CORPUS = {
     "pages": 69624,
     "books": 580,
-    "blank_pages": 4033,          # pages the reader returned as [BLANK PAGE]
+    "blank_pages": 4028,          # pages whose whole text is [BLANK PAGE]
     "read_completed": "2026-08-09",
 }
 
@@ -132,7 +132,7 @@ LIMITS = [
     "the page image.",
     "Accuracy varies sharply by page. Dense newspaper type reads far worse than clean literary "
     "type, and no per-page confidence was recorded during the corpus run.",
-    "4,033 of 69,624 pages were returned as blank by the reader. Some of those are genuinely "
+    "4,028 of 69,624 pages were returned as blank by the reader. Some of those are genuinely "
     "blank; a false blank has not been separately measured.",
     "Marginalia, tables, running heads and figure captions are read in whatever order the model "
     "emitted them. There is no layout model behind this text and no word coordinates.",
